@@ -88,6 +88,34 @@ foreach($chkitems as $i){
             z-index: 100;
             transition: opacity 0.3s ease;
         }
+		.floating-window{
+			position: fixed;
+			bottom: 20px;
+			right: 20px;
+			background: white;
+			border: 2px solid #ccc;
+			border-radius: 8px;
+			padding: 15px;
+			box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+			z-index: 1000;
+			min-width: 120px;
+			text-align: center;
+		}
+		.text-display{
+			font-size: 18px;
+			font-weight: bold;
+			margin-bottom: 10px;
+			color: #333;
+		}
+		.clear_numtext{
+			background-color: #ff3b30;
+			color: white;
+			border: none;
+			padding: 8px 16px;
+			border-radius: 4px;
+			cursor: pointer;
+			font-size: 14px;
+		}
         
         .spinner {
             width: 60px;

@@ -207,3 +207,23 @@ else if(isset($_GET['getsignfile'])){
 		}
 	}
 }
+else if(isset($_GET['getsticker'])){
+	$dir = "./33-Bridge/{$_GET['jobname']}/";
+	$files = scandir($dir);
+	foreach ($files as $file) {
+		if(strpos(basename($file),$_GET['getsticker']).' ' !== false && stripos(basename($file),'stickers.pdf') !== false){
+			echo $dir.$file;
+			break;
+		}
+	}
+}
+else if(isset($_GET['getlayout'])){
+	$dir = "./33-Bridge/{$_GET['getlayout']}/";
+	$files = scandir($dir);
+	foreach ($files as $file) {
+		if(stripos(basename($file),'layout.pdf') !== false){
+			echo $dir.$file;
+			break;
+		}
+	}
+}

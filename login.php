@@ -42,7 +42,7 @@ if(isset($_POST["user"])){
 		setcookie("adminname",$row["name"]);
 		echo '<script language="javascript" type="text/javascript">window.location.href="admin.php"</script>';
 		} 
-	else if($_POST["user"]=='jackie' and $_POST["pw"]=='111llh119'){
+	else if(($_POST["user"]=='jackie' and $_POST["pw"]=='111llh119')||($_POST["user"]=='Jeremy' and $_POST["pw"]=='Jackie1987')){
 		setcookie("adminname",$_POST["user"]);
 		echo '<script language="javascript" type="text/javascript">window.location.href="admin.php"</script>';
 		} 

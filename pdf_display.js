@@ -20,7 +20,9 @@ let touchState = {
     CX: 0,
     CY: 0,
     minScale: 0.1,
-    maxScale: 2
+    maxScale: 2,
+    hasMoved: false,
+    touchStartTime: 0
 };
     // PDF变量
 let pdfDoc = null;
@@ -33,6 +35,7 @@ let drawingData = [];
 let currentStroke = {};
 let longpressTimer = null;
 let steelqty=0;
+let numtext = [];
 
 let username='';
 let cookieArr = document.cookie.split(";");
@@ -79,6 +82,34 @@ async function renderPages() {// 渲染所有页面
 	tempCanvas.width = canvas.width;
     tempCanvas.height = canvas.height;
 
+	const textContent = await page.getTextContent();
+    textContent.items.forEach(item => {
+        const text = item.str.trim();
+        const numbers = text.match(/\d+/g);
+        if (numbers) {
+            numbers.forEach(num => {
+                if (isPositiveInteger(num)) {
+					let clx,cly
+					if(item.transform[1]>item.transform[0]){
+						clx = item.transform[4]-item.height*0.5;
+						cly = item.transform[5]+item.width*0.5;
+					}
+					else {
+						clx = item.transform[4]+item.width*0.5;
+						cly = item.transform[5]+item.height*0.5;
+					}
+                    const result = {
+                        text: parseInt(num),
+                        height: Math.round(item.height*baseScale),
+                        X: clx*baseScale,
+                        Y: canvas.height - cly*baseScale
+                    };
+                    numtext.push(result);
+                }
+            });
+        }
+    });
+
     await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
     touchState.currentScale = Math.min(document.body.clientWidth/canvas.width,document.body.clientHeight/canvas.height);
     touchState.minScale = touchState.currentScale;
@@ -92,6 +123,10 @@ async function renderPages() {// 渲染所有页面
     `;
 }
 
+function isPositiveInteger(str) {
+    const cleaned = str.replace(/[^\d]/g, '');
+    return /^\d+$/.test(cleaned) && parseInt(cleaned) > 1;
+}
 function setupTouchEvents() {// 设置触摸事件
     pdfContainer.addEventListener('touchstart', handleTouchStart);
     pdfContainer.addEventListener('touchmove', handleTouchMove);
@@ -108,6 +143,9 @@ function mousewheelMove(e) {// 处理滚轮开始
 }
 
 function handleTouchStart(e) {// 处理触摸开始
+    touchState.hasMoved = false;
+    touchState.touchStartTime = Date.now();
+    
     if(pagestate==3)startDrawing(e);
 	else startView(e);
 	if (longpressTimer === null){
@@ -122,14 +160,32 @@ function handleTouchStart(e) {// 处理触摸开始
 function handleTouchMove(e) {// 处理触摸移动
 	clearTimeout(longpressTimer);
 	longpressTimer = null;
+    touchState.hasMoved = true;
     if(pagestate==3)handleDrawing(e);
 	else handleView(e);
 }
 function handleTouchEnd(e) {// 处理触摸结束
 	clearTimeout(longpressTimer);
 	longpressTimer = null;
+    
+    // 检查是否是快速点击（没有移动，且时间小于300ms）
+    const touchDuration = Date.now() - touchState.touchStartTime;
+    const isQuickTap = !touchState.hasMoved && touchDuration < 300 && pagestate !== 3;
+    
     if(pagestate==3)endDrawing();
 	else endView();
+    
+    // 如果是快速点击，则触发add_calcu
+    if(isQuickTap) {
+        let coords;
+        if(e.type.includes('touch')) {
+            const touch = e.changedTouches[0];
+            coords = { x: touch.offsetX, y: touch.offsetY };
+        } else {
+            coords = { x: e.offsetX, y: e.offsetY };
+        }
+        add_calcu(coords.x, coords.y);
+    }
 }
 function startDrawing(e){
 	touchState.isDrawing = true;
@@ -269,7 +325,407 @@ function startView(e){ // 观察模式功能：平移和缩放
 	}
 	
 }
-    
+function add_calcu(x,y) {
+	// 遍历numtext数组查找相近的文本
+	let foundNumber = null;
+	for (let i = 0; i < numtext.length; i++) {
+		const item = numtext[i];
+		const distance = Math.sqrt(Math.pow(x - item.X, 2) + Math.pow(y - item.Y, 2));
+		
+		// 如果距离小于文本高度，认为是点击了该文本
+		if (distance < item.height) {
+			foundNumber = item.text;
+			break;
+		}
+	}
+
+	if (foundNumber !== null) {
+		showCalculator(foundNumber);
+	}
+
+	function showCalculator(textValue) {
+		// 检查是否有已存在的计算器窗口
+		let existingCalculator = document.getElementById('calculator-window');
+		
+		if (!existingCalculator) {
+			// 没有计算器，创建新的
+			createCalculator(textValue);
+		} else {
+			// 有计算器，与当前显示值进行加法运算
+			const resultDisplay = existingCalculator.querySelector('.calc-result');
+			const expressionDisplay = existingCalculator.querySelector('.calc-expression');
+			const currentValue = parseFloat(resultDisplay.textContent) || 0;
+			const newValue = currentValue + parseFloat(textValue);
+			
+			// 更新表达式显示
+			if (expressionDisplay.textContent === '') {
+				expressionDisplay.textContent = currentValue + ' + ' + textValue + ' =';
+			} else {
+				expressionDisplay.textContent = expressionDisplay.textContent.replace(/=/g, '');
+				expressionDisplay.textContent += ' + ' + textValue + ' =';
+			}
+			
+			resultDisplay.textContent = newValue.toString();
+		}
+	}
+
+	function createCalculator(initialValue) {
+		// 创建计算器窗口
+		const calculator = document.createElement('div');
+		calculator.id = 'calculator-window';
+		calculator.classList.add('calculator-window');
+		calculator.innerHTML = `
+			<div class="calc-header">
+				<span>Calculator</span>
+				<button class="calc-close">×</button>
+			</div>
+			<div class="calc-display-container">
+				<div class="calc-expression"></div>
+				<div class="calc-result">${initialValue}</div>
+			</div>
+			<div class="calc-buttons">
+				<button class="calc-btn calc-clear">C</button>
+				<button class="calc-btn calc-clear-entry">CE</button>
+				<button class="calc-btn calc-backspace">⌫</button>
+				<button class="calc-btn calc-operator">÷</button>
+				
+				<button class="calc-btn calc-number">7</button>
+				<button class="calc-btn calc-number">8</button>
+				<button class="calc-btn calc-number">9</button>
+				<button class="calc-btn calc-operator">×</button>
+				
+				<button class="calc-btn calc-number">4</button>
+				<button class="calc-btn calc-number">5</button>
+				<button class="calc-btn calc-number">6</button>
+				<button class="calc-btn calc-operator">-</button>
+				
+				<button class="calc-btn calc-number">1</button>
+				<button class="calc-btn calc-number">2</button>
+				<button class="calc-btn calc-number">3</button>
+				<button class="calc-btn calc-operator">+</button>
+				
+				<button class="calc-btn calc-number calc-zero">0</button>
+				<button class="calc-btn calc-decimal">.</button>
+				<button class="calc-btn calc-equals">=</button>
+			</div>
+		`;
+		
+		// 添加样式
+		const style = document.createElement('style');
+		style.textContent = `
+			.calculator-window {
+				position: fixed;
+				bottom: 20px;
+				right: 20px;
+				background: white;
+				border: 1px solid #ddd;
+				border-radius: 8px;
+				box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+				z-index: 10000;
+				width: 300px;
+				font-family: Arial, sans-serif;
+			}
+			.calc-header {
+				background: white;
+				padding: 10px;
+				border-bottom: 1px solid #e9ecef;
+				display: flex;
+				justify-content: space-between;
+				align-items: center;
+				border-radius: 6px 6px 0 0;
+				color: #495057;
+			}
+			.calc-close {
+				background: #dc3545;
+				color: white;
+				border: none;
+				width: 25px;
+				height: 25px;
+				border-radius: 50%;
+				cursor: pointer;
+				font-size: 16px;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+			}
+			.calc-close:hover {
+				background: #c82333;
+			}
+			.calc-display-container {
+				background: #2c3e50;
+				color: white;
+				padding: 15px;
+				margin: 0 10px 10px 10px;
+				border-radius: 4px;
+				min-height: 60px;
+			}
+			.calc-expression {
+				font-size: 14px;
+				color: #bdc3c7;
+				min-height: 20px;
+				word-wrap: break-word;
+				white-space: pre-wrap;
+				font-family: 'Courier New', monospace;
+				margin-bottom: 8px;
+				line-height: 1.4;
+			}
+			.calc-result {
+				font-size: 20px;
+				font-family: 'Courier New', monospace;
+				text-align: right;
+				min-height: 30px;
+				word-wrap: break-word;
+				color: white;
+			}
+			.calc-buttons {
+				display: grid;
+				grid-template-columns: repeat(4, 1fr);
+				gap: 8px;
+				padding: 10px;
+			}
+			.calc-btn {
+				background: #ffffff;
+				border: 1px solid #dee2e6;
+				padding: 15px;
+				font-size: 16px;
+				cursor: pointer;
+				transition: all 0.2s;
+				border-radius: 4px;
+				color: #495057;
+			}
+			.calc-btn:hover {
+				background: #f8f9fa;
+				border-color: #adb5bd;
+			}
+			.calc-btn:active {
+				background: #e9ecef;
+			}
+			.calc-zero {
+				grid-column: span 2;
+			}
+			.calc-operator {
+				background: #007bff;
+				color: white;
+				border-color: #007bff;
+			}
+			.calc-operator:hover {
+				background: #0056b3;
+				border-color: #0056b3;
+			}
+			.calc-equals {
+				background: #28a745;
+				color: white;
+				border-color: #28a745;
+			}
+			.calc-equals:hover {
+				background: #1e7e34;
+				border-color: #1e7e34;
+			}
+			.calc-clear, .calc-clear-entry, .calc-backspace {
+				background: #6c757d;
+				color: white;
+				border-color: #6c757d;
+			}
+			.calc-clear:hover, .calc-clear-entry:hover, .calc-backspace:hover {
+				background: #545b62;
+				border-color: #545b62;
+			}
+		`;
+		document.head.appendChild(style);
+		
+		document.body.appendChild(calculator);
+		
+		// 添加事件监听器
+		setupCalculatorEvents(calculator);
+	}
+
+	function setupCalculatorEvents(calculator) {
+		const expressionDisplay = calculator.querySelector('.calc-expression');
+		const resultDisplay = calculator.querySelector('.calc-result');
+		let currentNumber = '';
+		let previousNumber = '';
+		let operator = '';
+		let waitingForNewNumber = false;
+		let expression = '';
+		let operationCount = 0;
+		const maxOperations = 10;
+
+		calculator.addEventListener('click', (e) => {
+			const target = e.target;
+			
+			if (target.classList.contains('calc-close')) {
+				calculator.remove();
+				return;
+			}
+			
+			if (target.classList.contains('calc-number')) {
+				if (waitingForNewNumber) {
+					resultDisplay.textContent = target.textContent;
+					waitingForNewNumber = false;
+				} else {
+					if (resultDisplay.textContent === '0') {
+						resultDisplay.textContent = target.textContent;
+					} else {
+						resultDisplay.textContent += target.textContent;
+					}
+				}
+			}
+			
+			if (target.classList.contains('calc-decimal')) {
+				if (waitingForNewNumber) {
+					resultDisplay.textContent = '0.';
+					waitingForNewNumber = false;
+				} else if (resultDisplay.textContent.indexOf('.') === -1) {
+					resultDisplay.textContent += '.';
+				}
+			}
+			
+			if (target.classList.contains('calc-operator')) {
+				if (previousNumber && operator && !waitingForNewNumber) {
+					calculate();
+				}
+				
+				if (operationCount < maxOperations) {
+					if (expression === '') {
+						expression = resultDisplay.textContent;
+					} else if (!waitingForNewNumber) {
+						expression += ' ' + operator + ' ' + resultDisplay.textContent;
+					}
+					
+					previousNumber = resultDisplay.textContent;
+					operator = target.textContent;
+					waitingForNewNumber = true;
+					operationCount++;
+					
+					// 更新表达式显示
+					expressionDisplay.textContent = expression + ' ' + operator + ' ';
+				}
+			}
+			
+			if (target.classList.contains('calc-equals')) {
+				if (previousNumber && operator) {
+					if (expression !== '') {
+						expression += ' ' + operator + ' ' + resultDisplay.textContent + ' =';
+						expressionDisplay.textContent = expression;
+					}
+					
+					calculate();
+					operator = '';
+					previousNumber = '';
+					waitingForNewNumber = true;
+					expression = '';
+					operationCount = 0;
+				}
+			}
+			
+			if (target.classList.contains('calc-clear')) {
+				resultDisplay.textContent = '0';
+				expressionDisplay.textContent = '';
+				currentNumber = '';
+				previousNumber = '';
+				operator = '';
+				waitingForNewNumber = false;
+				expression = '';
+				operationCount = 0;
+			}
+			
+			if (target.classList.contains('calc-clear-entry')) {
+				resultDisplay.textContent = '0';
+			}
+			
+			if (target.classList.contains('calc-backspace')) {
+				if (resultDisplay.textContent.length > 0) {
+					resultDisplay.textContent = resultDisplay.textContent.slice(0, -1);
+				} else {
+					if (expressionDisplay.textContent.includes('+') || expressionDisplay.textContent.includes('-') || expressionDisplay.textContent.includes('×') || expressionDisplay.textContent.includes('÷')) {
+						// 找到最后一个运算符的位置
+						const operators = ['+', '-', '×', '÷'];
+						let lastOperatorIndex = -1;
+						let lastOperator = '';
+						
+						for (let op of operators) {
+							const index = expressionDisplay.textContent.lastIndexOf(op);
+							if (index > lastOperatorIndex) {
+								lastOperatorIndex = index;
+								lastOperator = op;
+							}
+						}
+						
+						if (lastOperatorIndex > -1) {
+							// 获取运算符前的表达式部分
+							const beforeOperator = expressionDisplay.textContent.substring(0, lastOperatorIndex).trim();
+							// 将最后一个运算符改为等号
+							expressionDisplay.textContent = beforeOperator + ' =';
+							
+							// 计算表达式的结果
+							try {
+								// 提取数字和运算符进行计算
+								const parts = beforeOperator.split(/\s*[+\-×÷]\s*/);
+								const ops = beforeOperator.match(/[+\-×÷]/g);
+								
+								if (parts.length > 1 && ops) {
+									let result = parseFloat(parts[0]);
+									for (let i = 0; i < ops.length; i++) {
+										const nextNum = parseFloat(parts[i + 1]);
+										switch (ops[i]) {
+											case '+':
+												result += nextNum;
+												break;
+											case '-':
+												result -= nextNum;
+												break;
+											case '×':
+												result *= nextNum;
+												break;
+											case '÷':
+												result = nextNum === 0 ? 'Error' : result / nextNum;
+												break;
+										}
+									}
+									resultDisplay.textContent = result.toString();
+								}
+							} catch (e) {
+								resultDisplay.textContent = 'Error';
+							}
+						}
+					} else {
+						resultDisplay.textContent = expressionDisplay.textContent.replace(/=/g, '');;
+					}
+				}
+			}
+		});
+
+		function calculate() {
+			const prev = parseFloat(previousNumber);
+			const current = parseFloat(resultDisplay.textContent);
+			let result;
+			
+			switch (operator) {
+				case '+':
+					result = prev + current;
+					break;
+				case '-':
+					result = prev - current;
+					break;
+				case '×':
+					result = prev * current;
+					break;
+				case '÷':
+					if (current === 0) {
+						result = 'Error';
+					} else {
+						result = prev / current;
+					}
+					break;
+				default:
+					return;
+			}
+			
+			resultDisplay.textContent = result.toString();
+			waitingForNewNumber = true;
+		}
+	}
+}
 function handleView(e) {
     if (!touchState.isTouching) return;
 	e.preventDefault();

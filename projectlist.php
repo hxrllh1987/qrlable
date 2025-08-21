@@ -22,7 +22,7 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
         }
         /* 主要内容区 */
         .container {
-            max-width: 1000px;
+            max-width: 1500px;
             margin: 30px auto;
             padding: 0 20px;
         }
@@ -80,6 +80,17 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
             background: rgba(231,69,19,1);
         }
         
+        .download-btn {
+            background: white;
+            color: #333;
+            border: 1px solid #ddd;
+        }
+        
+        .download-btn:hover {
+            background: #f8f9fa;
+            border-color: #adb5bd;
+        }
+        
         /* 表格样式 */
         .table-container {
             overflow-x: auto;
@@ -89,12 +100,10 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
             width: 100%;
             border-collapse: collapse;
         }
-        
         th, td {
             padding: 16px 20px;
             text-align: left;
         }
-        
         th {
             background-color: #f8fafc;
             color: #5a6b8c;
@@ -175,6 +184,7 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
                             <th>Project#</th>
                             <th>Project Name</th>
 							<th>Total Stages</th>
+                            <th>Download</th>
                             <th>List Functions</th>
                         </tr>
                     </thead>
@@ -187,7 +197,6 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
     </div>
 
     <script>
-        // 模拟从服务器获取的用户数据
         let Jobs = [];
         let curid=0; //当前正在打开的工程的id
         let expandedGroups = {};
@@ -211,6 +220,11 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
                     <td>${i}</td>
                     <td>${groupjobs[0].Name}</td>
                     <td>${groupjobs.length} Stages</td>
+                    <td>
+                        <button class="btn btn-sm download-btn" data-id="${i}" data-type="layout">
+                            Layout
+                        </button>
+                    </td>
                     <td class="action-cell">
                         <button class="btn btn-sm Detail-btn" data-num="${i}">
                             <img src="./img/setting.png" width="15" height="15"> &nbsp; Detail
@@ -219,7 +233,7 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
                             <img src="./img/delete.png" width="15" height="15"> &nbsp; Delete
                         </button>
                         <button class="btn btn-sm extend-btn" data-num="${i}">
-                            ${expandedGroups[i] ? 'Fold' : 'Extend'}
+                            ${expandedGroups[i] ? 'Collapse' : 'Extend'}
                         </button>
                     </td>
                 `;
@@ -234,6 +248,17 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
                         <td> &nbsp; &nbsp; ${job.Number}</td>
                         <td>${job.Name}</td>
                         <td>${job.Stage}</td>
+                        <td class="action-cell">
+                            <button class="btn btn-sm download-btn" data-id="${job.id}" data-type="stickers">
+                                Stickers
+                            </button>
+                            <button class="btn btn-sm download-btn" data-id="${job.id}" data-type="missing">
+                                Missing list
+                            </button>
+                            <button class="btn btn-sm download-btn" data-id="${job.id}" data-type="status">
+                                Status list
+                            </button>
+                        </td>
                         <td class="action-cell">
                             <button class="btn btn-sm Detail-btn" data-id="${job.id}">
                                 <img src="./img/setting.png" width="15" height="15"> &nbsp; Detail
@@ -258,6 +283,9 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
             document.querySelectorAll('.delete-btn').forEach(btn => {
                 btn.addEventListener('click', deletejob);
             });
+            document.querySelectorAll('.download-btn').forEach(btn => {
+                btn.addEventListener('click', downloadFunction);
+            });
         }
 		
 		function toggleGroup(event) {
@@ -274,7 +302,7 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
             // 更新按钮文本
             const button = header.querySelector('.extend-btn');
             if (button) {
-                button.innerHTML = `${expandedGroups[jobnum] ? 'Fold' : 'Extend'}`;
+                button.innerHTML = `${expandedGroups[jobnum] ? 'Collapse' : 'Extend'}`;
             }
         }
 		
@@ -308,7 +336,65 @@ if(!isset($_COOKIE['adminname'])){echo '<script language="javascript" type="text
             }
         }
 
-        //submitBtn.addEventListener('click', () => {});
+        function downloadFunction(event) {
+            event.stopPropagation();
+            const jobId = event.target.dataset.id;
+            const downloadType = event.target.dataset.type;
+            const job = Jobs.find(u => downloadType === 'layout'?u.Number == jobId:u.id == jobId);
+            let downloadUrl = '';
+
+            if (job) {
+                switch(downloadType) {
+                    case 'layout':
+                        downloadUrl = `./get_web.php?getlayout=${job.Number}-${job.Name}`;
+                        download(downloadUrl);
+                        break;
+                    case 'stickers':
+                        downloadUrl = `./get_web.php?jobname=${job.Number}-${job.Name}&getsticker=${job.Stage}`;
+                        download(downloadUrl);
+                        break;
+                    case 'missing':
+                        downloadMissingList(job);
+                        break;
+                    case 'status':
+                        downloadStatusList(job);
+                        break;
+                }
+            }
+        }
+
+        function download(downloadUrl) {
+            fetch(downloadUrl)
+                .then(response => response.text())
+                .then(fileUrl => {
+                    if (!fileUrl) {
+                        alert('File not found or download failed.');
+                        return;
+                    }
+                    // 创建隐藏的下载链接
+                    const link = document.createElement('a');
+                    link.href = fileUrl;
+                    link.download = ''; // 使用服务器提供的文件名
+                    link.style.display = 'none';
+                    
+                    // 添加到页面并触发下载
+                    document.body.appendChild(link);
+                    link.click();
+                    
+                    // 清理
+                    document.body.removeChild(link);
+                })
+                .catch(error => {
+                    console.error('Download failed:', error);
+                });
+        }
+        function downloadMissingList(job) {
+            console.log(`Downloading missing list for Job Name: ${job.Name}, Job Number: ${job.Number},Job Stage: ${job.Stage}`);
+        }
+
+        function downloadStatusList(job) {
+            console.log(`Downloading status list for Job Name: ${job.Name}, Job Number: ${job.Number},Job Stage: ${job.Stage}`);
+        }
 
         // 初始化页面
         document.addEventListener('DOMContentLoaded', getwebjob);

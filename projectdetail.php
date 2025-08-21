@@ -12,6 +12,7 @@ else exit();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="./js/qrcode.min.js"></script>
     <title>User Management System</title>
     <style>
         * {
@@ -28,7 +29,7 @@ else exit();
         }
         /* 主要内容区 */
         .container {
-            max-width: 1800px;
+            max-width: 2000px;
             margin: 30px auto;
             padding: 0 20px;
         }
@@ -60,30 +61,6 @@ else exit();
             color: #2c3e50;
         }
         
-        /* 按钮样式 */
-        .btn {
-			font-size: 18px;
-            padding: 10px 20px;
-            border-radius: 8px;
-			color: white;
-            border: none;
-            cursor: pointer;
-            font-weight: 600;
-            transition: all 0.3s ease;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-        }
-		
-		.btn-sm {
-            padding: 6px 12px;
-			margin: 5px;
-            font-size: 16px;
-        }
-		.delete-btn{
-			background: linear-gradient(to right, #e74c3c, #c0392b);
-		}
-        
         /* 表格样式 */
         .table-container {
             overflow-x: auto;
@@ -94,12 +71,14 @@ else exit();
             border-collapse: collapse;
         }
         
-        th, td {
-            padding: 16px 15px;
+        td {
+            padding: 6px 5px;
             text-align: left;
         }
         
         th {
+            padding: 16px 5px;
+            text-align: left;
             background-color: #f8fafc;
             color: #5a6b8c;
             font-weight: 600;
@@ -112,57 +91,44 @@ else exit();
             background-color: #f8fafd;
 			cursor: pointer;
         }
-        
-        .status {
-            padding: 5px 12px;
-            border-radius: 20px;
-            font-size: 14px;
-            font-weight: 500;
+        .group-item {
+            display: none;
         }
         
-        .status.Active {
-            background-color: #e3f2ed;
-            color: #27ae60;
+        .group-item.visible {
+            display: table-row;
         }
-        
-        .status.Frozen {
-            background-color: #fdecea;
-            color: #e74c3c;
-        }
-		.complete{
+        .status{
+            width: 160px;
+            height: 50px;
 			display: flex;
 			align-items: center;
             justify-content: center;
-			width: 110px;
-			height: 25px;
+        }
+		.complete{
 			background-color:#70ED86;
 		}
 		.partcomplete{
-			display: flex;
-			align-items: center;
-            justify-content: center;
-			width: 110px;
-			height: 25px;
 			background-color:#FBFF70;
 		}
 		.incomplete{
-			display: flex;
-			align-items: center;
-            justify-content: center;
-			width: 110px;
-			height: 25px;
 			background-color:#FF9E9F;
 		}
+        .qrcode{
+            position: fixed;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            padding: 3px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 100;
+        }
 
         
         /* 响应式设计 */
         @media (max-width: 800px) {
             .action-cell {
                 flex-direction: column;
-            }
-            
-            .btn-sm {
-                width: 100%;
             }
             
             th, td {
@@ -205,6 +171,7 @@ else exit();
                             <th>Mark</th>
                             <th>Revision</th>
 							<th>Quantity</th>
+                            <th>Profile</th>
                             <th>Length</th>
                             <th>Width</th>
 							<th>Height</th>
@@ -229,39 +196,64 @@ else exit();
     <script>
         let DGs = [];
 		let info = [];
+        let expandedGroups = {};
 		
         function renderUserList() {
             jobList.innerHTML = '';
-			const summary = {'Mark':'Summary','Revision':'','QTY':0,'Length':0,'Width':0,'Height':0,'Weight':0,'cap':' &nbsp; ','fabricate':0,'weld':0,'qa':0,'manager':0,'paint':0,'load':0}
+			const summary = {'Mark':'Summary','Revision':'','QTY':0,'Profile':'','Length':0,'Width':0,'Height':0,'Weight':0,'cap':' &nbsp; ','fabricate':0,'weld':0,'qa':0,'manager':0,'paint':0,'load':0}
             DGs.forEach(job => {
+                if (!expandedGroups[job.Mark]) expandedGroups[job.Mark] = false;
 				const process = {fabricate:0,weld:0,qa:0,manager:0,paint:0,load:0};
+                const qty = parseInt(job.QTY);
+                
+                let signname = {};
+                let data='';
 				try {
-					let data = job.Process.replace(/#(?=\d)/g, "");
+					data = job.Process.replace(/#(?=\d)/g, "");
 					if(data !==''){
 						data = JSON.parse(data);
 					    Object.keys(process).forEach((item,i) =>{
+                            process[item]=0;
 						    if(i in data){
-							    if(0 in data[i])process[item]=parseInt(job.QTY);
-							    else process[item]=Object.keys(data[i]).length;
+                                if(qty===1){
+                                    if(Object.keys(data[i]).length>0){
+                                        process[item]=qty;
+                                        Object.keys(data[i]).forEach(j =>{signname[item] = `${data[i][j].user}<br>${backtime(data[i][j].date)}`;});
+                                    }
+                                }
+                                else{
+                                    if(0 in data[i]){
+                                        process[item]=qty;
+                                        signname[item] = `${data[i][0].user}<br>${backtime(data[i][0].date)}`;
+                                    }
+							        else if(Object.keys(data[i]).length>0) {
+                                        process[item]=Object.keys(data[i]).length;
+                                        signname[item]=`${process[item]}x Completed`;
+                                    }
+                                }
 						    }
 					    });
 					}
 				}catch (error) {
-                     console.error('捕获到错误:', error.message);
+                    console.error('捕获到错误:', error.message);
                 }
                 const row = document.createElement('tr');
+
 				let rowstr='';
-				['Mark','Revision','QTY','Length','Width','Height','Weight'].forEach(i =>{rowstr+=`<td>${job[i]}</td>`;});
+				['Mark','Revision','QTY','Profile','Length','Width','Height','Weight'].forEach(i =>{rowstr+=`<td>${job[i]}</td>`;});
 				rowstr+='<td> &nbsp; </td>';
 				Object.keys(process).forEach(i =>{
-					if(parseInt(job.QTY)===process[i]){
-						rowstr += `<td><div class="complete">Completed</div></td>`;
+					if(process[i]===0){
+						rowstr += `<td><div class="status incomplete">Incomplete</div></td>`;
 					}
-					else if(process[i]===0){
-						rowstr += `<td><div class="incomplete">Incomplete</div></td>`;
+                    else if(qty===1){
+						rowstr += `<td><div class="status complete">${signname[i]}</div></td>`;
+					}
+                    else if(qty===process[i]){
+						rowstr += `<td><div class="status complete">Completed</div></td>`;
 					}
 					else{
-						rowstr += `<td><div class="partcomplete">${process[i]}x Completed</div></td>`;
+						rowstr += `<td><div class="status partcomplete">${signname[i]}</div></td>`;
 					}
 					summary[i]+=process[i];
 				});
@@ -271,33 +263,100 @@ else exit();
 				summary.Weight += parseFloat(job.Weight)*parseInt(job.QTY);
 				['Length','Width','Height'].forEach(i =>{summary[i]=Math.max(job[i],summary[i])});
 				
-				row.addEventListener('click', () => {
-					window.open(window.location.protocol +'//'+window.location.host+'?sn='+job.sn, '_blank');
-				});
+                const url = window.location.protocol +'//'+window.location.host+'?sn='+job.sn;
+
+                let hoverTimeout;
+                let qrcodeDiv;
+                row.addEventListener('mouseenter', (e) => {
+                    hoverTimeout = setTimeout(() => {
+                        qrcodeDiv = document.createElement('div');
+                        qrcodeDiv.classList.add('qrcode');
+                        QRCode.toDataURL(url, { 
+                            width: 130, 
+                            height: 130,
+                            margin: 2,
+                            errorCorrectionLevel: 'L'
+                        }, (err, url) => {
+                            if (err) {
+                                console.error('生成二维码失败', err);
+                                return;
+                            }
+                            const img = document.createElement('img');
+                            img.src = url;
+                            qrcodeDiv.appendChild(img);
+                        });
+                        document.body.appendChild(qrcodeDiv);
+                        const rect = e.target.getBoundingClientRect();
+                        qrcodeDiv.style.left = (rect.left - 140) + 'px';
+                        qrcodeDiv.style.top = (rect.top - 30) + 'px';
+                    }, 1000);
+                });
+                
+                row.addEventListener('mouseleave', () => {
+                    clearTimeout(hoverTimeout);
+                    if (qrcodeDiv) {
+                        qrcodeDiv.remove();
+                        qrcodeDiv = null;
+                    }
+                });
+                
+                if (qty > 1) {
+                    row.dataset.group = job.Mark;
+				    row.addEventListener('click', toggleGroup);
+                }
+                else{
+                    row.addEventListener('click', () => {window.open(url, '_blank');});
+                }
                 jobList.appendChild(row);
+
+                for (let i = 1; i <= qty && qty > 1; i++) {
+                    const row = document.createElement('tr');
+					row.className = `group-item ${expandedGroups[job.Mark] ? 'visible' : ''}`;
+					row.dataset.group = job.Mark;
+
+                    let rowstr=`<td colspan="3"> &nbsp; &nbsp; ${job.Mark}</td>`;
+				    ['Profile','Length','Width','Height','Weight'].forEach(j =>{rowstr+=`<td>${job[j]}</td>`;});
+                    rowstr+='<td> &nbsp; </td>';
+
+                    Object.keys(process).forEach((item,k) =>{
+                        let tdstr=`<td><div class="status incomplete">Incomplete</div></td>`;
+                        if(data!='' && k in data){
+                            if(i in data[k])tdstr=`<td><div class="status complete">${data[k][i].user}<br>${backtime(data[k][i].date)}</div></td>`;
+                            else if(0 in data[k])tdstr=`<td><div class="status complete">${data[k][0].user}<br>${backtime(data[k][0].date)}</div></td>`;
+                        }
+                        rowstr += tdstr;
+					});
+					row.innerHTML = rowstr;
+                    row.addEventListener('click', () => {window.open(url, '_blank');});
+                    jobList.appendChild(row);
+                }
             });
 			
 			const row = document.createElement('tr');
 			let str='';
 			Object.keys(summary).forEach((item,i) =>{
-				if(i>2 && i<6)str+=`<td>${summary[item]}mm<br>(max)</td>`;
+				if(i>3 && i<7)str+=`<td>${summary[item]}mm<br>(max)</td>`;
 				else if(i==2)str+=`<td>${summary[item]}</td>`;
-				else if(i==6)str+=`<td>${summary[item].toFixed(1)}Kg</td>`;
+				else if(i==7)str+=`<td>${summary[item].toFixed(1)}Kg</td>`;
 				else str+=`<td>${summary[item]}</td>`;
 			});
 			row.innerHTML = str;
 			jobList.appendChild(row);
-			
-            
-            document.querySelectorAll('.delete-btn').forEach(btn => {
-                btn.addEventListener('click', deletejob);
-            });
+
 			const a = ['Name','Number','Stage','qty','weight']
 			const b={6:'fabricate',7:'qa',8:'paint',9:'load'};
 			document.querySelectorAll('.card-title').forEach((title,i) => {
 				if(i<5)title.innerHTML += ' : ' + info[a[i]];
 				else if(i==5)title.innerHTML += ' : ' + (info['qty']-Math.max(summary.fabricate,summary.weld));
 				else title.innerHTML += ' : ' + summary[b[i]];
+            });
+        }
+
+        function toggleGroup(event) {
+            const mark = event.currentTarget.dataset.group;
+            expandedGroups[mark] = !expandedGroups[mark];
+            document.querySelectorAll(`tr.group-item[data-group="${mark}"]`).forEach(row => {
+                row.classList.toggle('visible', expandedGroups[mark]);
             });
         }
 
@@ -308,6 +367,12 @@ else exit();
 			    renderUserList();
             });
 		});
+        function backtime(a){
+	        let t=new Date(a);
+	        b = t.getHours().toString().padStart(2,"0")+':'+t.getMinutes().toString().padStart(2,"0")+' ';
+	        b = b+t.getDate()+'/'+(t.getMonth()+1)+'/'+t.getFullYear();
+            return b;
+	    }
     </script>
 </body>
 </html>
